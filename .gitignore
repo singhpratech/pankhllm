@@ -8,6 +8,8 @@
 *.o
 *.class
 **/bin/
+# the npm launcher is source, not a build output
+!packaging/npm/pankhllm/bin/
 **/obj/
 
 # secrets and local config: never commit keys, .env files or local overrides

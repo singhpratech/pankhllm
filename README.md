@@ -86,7 +86,7 @@ report also lists which tools are safe to switch on, and the config to do it. It
 request/response JSONL, LiteLLM's log format and CSV: [docs/SAVINGS.md](docs/SAVINGS.md).
 
 > [!NOTE]
-> `savings` is newer than release 0.1.1. Until the next release, install it with
+> `savings` needs 0.1.2 or newer, which is on npm and PyPI. With cargo, install it with
 > `cargo install --git https://github.com/singhpratech/pankhllm`.
 
 ## How it works
