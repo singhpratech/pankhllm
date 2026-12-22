@@ -58,8 +58,8 @@ jobs:
         include:
           - { platform: linux-x64,    rid: linux-x64,   os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  exe: pankhllm }
           - { platform: linux-arm64,  rid: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: pankhllm }
-          - { platform: darwin-x64,   rid: osx-x64,     os: macos-15,         target: x86_64-apple-darwin,       exe: pankhllm }   # cross-compiled on Apple Silicon; Intel runners queue for hours
-          - { platform: darwin-arm64, rid: osx-arm64,   os: macos-15,         target: aarch64-apple-darwin,      exe: pankhllm }
+          - { platform: darwin-x64,   rid: osx-x64,     os: macos-15-intel,   target: x86_64-apple-darwin,       exe: pankhllm }
+          - { platform: darwin-arm64, rid: osx-arm64,   os: macos-15-intel,   target: aarch64-apple-darwin,      exe: pankhllm }   # cross-compiled: Apple Silicon runners were not available
           - { platform: win32-x64,    rid: win-x64,     os: windows-latest,   target: x86_64-pc-windows-msvc,    exe: pankhllm.exe }
     runs-on: ${{ matrix.os }}
     steps:
@@ -73,7 +73,7 @@ jobs:
       - name: build
         run: cargo build --release --locked --target ${{ matrix.target }}
       - name: smoke test
-        if: matrix.platform != 'darwin-x64'
+        if: matrix.platform != 'darwin-arm64'
         shell: bash
         run: target/${{ matrix.target }}/release/${{ matrix.exe }} --version
       - name: stage
@@ -115,6 +115,16 @@ jobs:
           working-directory: packaging/python-server
           target: ${{ matrix.target }}
           manylinux: "2_28"
+      # An Intel machine cannot run these, so check what would stop them from starting:
+      # the wrong architecture, or a missing signature (macOS kills unsigned arm64 programs).
+      - name: check the Apple Silicon binaries
+        if: matrix.platform == 'darwin-arm64'
+        run: |
+          mkdir wheel-check && unzip -q wheels/*.whl -d wheel-check
+          for f in out/bin/pankhllm wheel-check/*.data/scripts/pankhllm; do
+            [ "$(lipo -archs "$f")" = "arm64" ]
+            codesign --verify --verbose "$f"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.platform }}
