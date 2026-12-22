@@ -28,6 +28,13 @@ const SYNTHESIS_MARKERS: &[&str] = &[
     "how does", "how do", "how is", "how are", "relate",
 ];
 
+/// Asking for a cause. Checked before synthesis: "compare X and Y" is a synthesis, but
+/// "compare X and Y and explain what drives the gap" needs the reasoning tier.
+const CAUSE_MARKERS: &[&str] = &[
+    " why ", " why?", " why,", " why.", "what drives", "what drove", "what is driving", "what's driving", "what causes",
+    "what caused", "what is causing", "what's causing", "root cause", "what explains",
+];
+
 const REASONING_MARKERS: &[&str] = &[
     "why ", "why?", "explain", "what would happen", "what happens if", "should we",
     "should i", "prove", "implication", "predict", "estimate", "calculate", "derive",
@@ -108,6 +115,9 @@ pub fn classify(query: &str, n_chunks: usize) -> Intent {
         return Intent::MultiHop;
     }
 
+    if contains_any(&padded, CAUSE_MARKERS) {
+        return Intent::Reasoning;
+    }
     if contains_any(&padded, SYNTHESIS_MARKERS) {
         return Intent::Synthesis;
     }
@@ -153,6 +163,27 @@ mod tests {
         assert_eq!(c("Should we move the billing service to the new region?"), Intent::Reasoning);
         assert_eq!(c("NRx fell 18% while calls rose. Two most likely causes, one line each."), Intent::Reasoning);
         assert_eq!(c("What should the MSL check first after the formulary change?"), Intent::Reasoning);
+    }
+
+    #[test]
+    fn a_comparison_that_asks_for_the_cause_is_reasoning() {
+        for q in [
+            "Explain the relationship between reach and frequency for Brand A and what drives it.",
+            "Compare churn in the two plans and tell me what caused the gap",
+            "How is latency in eu-west different from us-east, and why?",
+            "What's driving the difference between forecast and actuals?",
+        ] {
+            assert_eq!(c(q), Intent::Reasoning, "{q}");
+        }
+        // No cause asked for: still a synthesis, on the cheaper tier.
+        for q in [
+            "Explain the relationship between reach and frequency",
+            "Compare the hard drives in the two laptops",
+            "How does the driver app relate to the dispatch service?",
+            "Pros and cons of the new root certificate",
+        ] {
+            assert_eq!(c(q), Intent::Synthesis, "{q}");
+        }
     }
 
     #[test]

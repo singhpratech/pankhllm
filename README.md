@@ -370,7 +370,7 @@ from a browser page, and `server.api_keys_env` to require inbound keys.
 ## Testing, docs and layout
 
 ```bash
-cargo test                                                        # 117 tests, no network
+cargo test                                                        # 119 tests, no network
 cargo clippy --all-targets -- -D warnings
 pankhllm --config evals/pharma-kpi/router.yaml decide-eval test.jsonl   # decision precision, offline
 pankhllm --config evals/pharma.yaml eval evals/pharma-10k.jsonl         # routing accuracy, offline
