@@ -66,6 +66,18 @@ client = OpenAI(base_url="http://localhost:4000/v1", api_key="...")   # was: you
 The same one-line change works in LangChain, Semantic Kernel, Microsoft Agent Framework, the
 Vercel AI SDK, and any OpenAI client in Python, TypeScript, JavaScript, C#, Go, Java, Rust, Ruby, PHP, C or C++.
 
+**See what you would save first.** Point it at the logs you already have. No config, no API key;
+it calls no model and sends nothing:
+
+```sh
+pankhllm savings app.jsonl --html report.html
+```
+
+It replays the log through the real router and counts a call as saved only when pankhllm's
+answer is identical to what your LLM returned. It reads request/response JSONL, LiteLLM logs and
+CSV. You also get the tools that are safe to switch on, the ones that aren't, and the config to
+do it: [docs/SAVINGS.md](docs/SAVINGS.md).
+
 **Teach it your domain in one command.** Give it your skill files, your prompts and your logs.
 Pick the teacher: Claude, OpenAI, Azure OpenAI / AI Foundry, or a local Ollama model. You get
 back a ready-to-run bundle:
@@ -370,7 +382,7 @@ from a browser page, and `server.api_keys_env` to require inbound keys.
 ## Testing, docs and layout
 
 ```bash
-cargo test                                                        # 119 tests, no network
+cargo test                                                        # 126 tests, no network
 cargo clippy --all-targets -- -D warnings
 pankhllm --config evals/pharma-kpi/router.yaml decide-eval test.jsonl   # decision precision, offline
 pankhllm --config evals/pharma.yaml eval evals/pharma-10k.jsonl         # routing accuracy, offline
@@ -378,6 +390,7 @@ pankhllm --config evals/pharma.yaml eval evals/pharma-10k.jsonl         # routin
 
 | Doc | What it covers |
 |---|---|
+| [docs/SAVINGS.md](docs/SAVINGS.md) | the savings report: log formats, what counts, how to read it |
 | [docs/TRAINING.md](docs/TRAINING.md) | train on skills, prompts and logs; teachers; resource needs |
 | [docs/BENCHMARK-DECISIONS.md](docs/BENCHMARK-DECISIONS.md) | every number, how it was measured, where it is weaker |
 | [docs/JOURNAL.md](docs/JOURNAL.md) | each step taken and what it changed |
@@ -396,6 +409,7 @@ src/prompts.rs      skill registry: front matter, triggers, examples
 src/cache.rs        exact and semantic response cache
 src/store.rs        embedded trace database with a non-blocking writer
 src/miner.rs        overnight miner and autotune
+src/savings.rs      savings report: replays a log through the router offline
 src/classifier.rs   intent heuristics
 src/signals.rs      tokens, retrieval quality, ambiguity, agent-loop phase
 src/providers/      anthropic, openai (chat or Responses; Azure; Ollama, vLLM, ...), SSE

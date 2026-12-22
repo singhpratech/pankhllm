@@ -24,6 +24,7 @@ cargo run -- check                                     # validate config, list m
 cargo run -- route "Why did the migration fail?"       # explain a routing decision
 cargo run -- --config evals/pharma.yaml eval evals/pharma-10k.jsonl              # intent/tier accuracy
 cargo run -- --config evals/pharma-kpi/router.yaml decide-eval <labelled.jsonl>  # decision-model precision
+cargo run -- savings <log.jsonl> --html report.html                              # replay a log: calls the LLM was not needed for
 ```
 
 ## Architecture
@@ -73,10 +74,18 @@ miner tuning is applied only at startup, with `heal.autotune`.
 At load, a model comes from the store or `decisions.models_file`, whichever was trained later. With
 neither, plan and skill models are seeded from catalog and skill `examples:`.
 
+### Savings report
+
+`savings.rs` replays a log through `Router::replay_decision`, which calls the live lane functions, and
+compares each decision with the logged reply. It must stay faithful to production: teach the router only
+from calls it passed on, never offer only the tool that was called (that leaks the answer), and count a
+call as saved only on an identical outcome. A new lane belongs in `replay_decision` too.
+
 ### Safety properties the code relies on
 
 - Learned routes are scoped by prompt, `cache_key`, tags and offered tool set (`route_scope`), and a
-  route is learned only after a clean tool result. Code, SQL and query strings are never learned.
+  route is learned only after a clean tool result. Code, SQL and query strings are never learned, nor is a
+  date the question does not state ("last month" would go stale).
 - Answer templates containing a literal code, date, number or known entity are rejected, since they
   would replay one user's data to another (`template_is_clean`).
 - With `cache.scope: question_only` and `require_cache_key`, requests without a `cache_key` skip the

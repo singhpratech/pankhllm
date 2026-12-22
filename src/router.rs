@@ -944,7 +944,7 @@ impl Router {
 
     /// Does a tool result look like a failure? Error keys, error-ish status, or
     /// plain text starting with an error word.
-    fn result_is_error(content: &str) -> bool {
+    pub(crate) fn result_is_error(content: &str) -> bool {
         let trimmed = content.trim();
         if trimmed.is_empty() {
             return true;
@@ -1135,6 +1135,29 @@ impl Router {
         let shape = self.routes.learn(scope, &turn.question, &turn.tool, &turn.arguments, template.as_deref(), turn.needs_analysis, None)?;
         // A log line is evidence in itself: count it as an observation per line (weight is the caller's choice).
         Some(shape)
+    }
+
+    /// Offline replay of a tool-selection turn: the call the router would make itself, and the
+    /// lane that made it. No model is called. `None` means the request goes to the LLM.
+    /// The decision model needs real tool schemas, so it is skipped without them.
+    pub async fn replay_decision(&self, req: &RouteRequest, schemas_known: bool) -> Option<(&'static str, ToolCall)> {
+        let decision = self.decide(req);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let (lane, c) = if let Some(c) = self.rule_tool_call(req, &decision) {
+            ("rule", c)
+        } else if let Some(c) = self.learned_call(req, &decision, deadline).await {
+            ("learned route", c)
+        } else if schemas_known {
+            ("decision model", self.engine_tool_call(req, &decision).await?)
+        } else {
+            return None;
+        };
+        c.tool_calls.into_iter().next().map(|t| (lane, t))
+    }
+
+    /// Replace the tool decision model (offline replay retrains it as the log unfolds).
+    pub fn set_tool_model(&self, m: crate::native::NativeModel) {
+        *self.native_tool.write().unwrap_or_else(|e| e.into_inner()) = Some(m);
     }
 
     /// Single-flight: if an identical request is already being answered, wait for it

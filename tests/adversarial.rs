@@ -2459,3 +2459,206 @@ async fn cors_is_off_by_default_and_answers_only_listed_origins() {
     let r = app.oneshot(req("https://evil.example", "GET")).await.unwrap();
     assert!(r.headers().get("access-control-allow-origin").is_none());
 }
+
+// ---------- savings report ----------
+
+/// Runs the real binary in an empty folder: no config, no store, no network.
+fn savings(files: &[(&str, String)], args: &[&str]) -> (std::process::Output, std::path::PathBuf) {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("pankh-savings-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, body) in files {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+    let logs = files.iter().map(|f| f.0).filter(|n| !n.ends_with(".yaml"));
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_pankhllm")).current_dir(&dir).arg("savings").args(logs).args(args).output().unwrap();
+    (out, dir)
+}
+
+fn savings_json(files: &[(&str, String)], args: &[&str]) -> Value {
+    let (out, dir) = savings(files, &[args, &["--json"]].concat());
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    serde_json::from_slice(&out.stdout).expect("stdout is JSON and nothing else")
+}
+
+/// A logged tool choice with real schemas for two tools that take the same code.
+fn logged(q: &str, tool: &str, args: Value) -> Value {
+    let def = |n: &str| json!({"type": "function", "function": {"name": n, "parameters": {"type": "object", "required": ["geo"],
+        "properties": {"geo": {"type": "string", "pattern": "[TD]-\\d{3}"}, "period": {"type": "string", "pattern": "\\d{4}-\\d{2}"}}}}});
+    json!({"request": {"messages": [{"role": "user", "content": q}], "tools": [def("get_calls"), def("cancel_visit")]},
+           "response": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": format!("c-{q}"), "type": "function", "function": {"name": tool, "arguments": args.to_string()}}]}}],
+                        "usage": {"prompt_tokens": 100, "completion_tokens": 10}}})
+}
+
+fn jsonl(rows: impl IntoIterator<Item = Value>) -> String {
+    rows.into_iter().map(|r| r.to_string() + "\n").collect()
+}
+
+#[tokio::test]
+async fn savings_report_counts_exactly_what_the_live_router_then_serves() {
+    let (addr, up) = start_upstream().await;
+    let tools = json!([{"type": "function", "function": {"name": "exec_query", "parameters": {"type": "object"}}}]);
+    let questions: Vec<String> = (0..40)
+        .map(|i| match i % 4 {
+            0 => format!("Call activity for T-{} in 2026-0{}", 100 + i, 1 + i % 9),
+            1 => format!("show me calls in 2026-0{} for T-{}?", 1 + i % 9, 100 + i),
+            2 => format!("why did calls fall in T-{}", 100 + i),
+            _ => format!("a question number {i} asked once about T-{}", 100 + i),
+        })
+        .collect();
+    let result = json!({"calls": 5}).to_string();
+    // Run every turn, both hops, against an app; keep request and response as a logger would.
+    let run = |app: AxumRouter| {
+        let (tools, questions, result) = (tools.clone(), questions.clone(), result.clone());
+        async move {
+            let (mut log, mut served) = (Vec::new(), 0);
+            for q in &questions {
+                let mut messages = vec![json!({"role": "user", "content": q})];
+                let request = json!({"model": "auto", "tools": tools, "messages": messages});
+                let (_, v) = call(&app, request.clone(), &[]).await;
+                served += usize::from(v["pankhllm"]["model"] == "learned-route");
+                let msg = v["choices"][0]["message"].clone();
+                log.push(json!({"request": request, "response": v}));
+                messages.push(msg.clone());
+                messages.push(json!({"role": "tool", "tool_call_id": msg["tool_calls"][0]["id"], "content": result}));
+                call(&app, json!({"model": "auto", "tools": tools, "messages": messages}), &[]).await;
+            }
+            (log, served)
+        }
+    };
+    let models = [("mini", "planner", "fast", 0.0), ("big", "planner", "balanced", 1.0)];
+    let plain = pankhllm::server::app(Arc::new(Router::new(config(addr, &models, "")).unwrap()));
+    let (log, served) = run(plain).await;
+    assert_eq!(served, 0);
+    let before = up.calls.load(Ordering::SeqCst);
+    let v = savings_json(&[("log.jsonl", jsonl(log))], &[]);
+    assert_eq!(up.calls.load(Ordering::SeqCst), before, "the report calls no model");
+
+    let live = pankhllm::server::app(Arc::new(Router::new(config(addr, &models, "  learned_routes: { enabled: true }\n")).unwrap()));
+    let (_, served) = run(live).await;
+    assert!(served > 10, "{served}");
+    assert_eq!(v["by_lane"]["learned route"].as_u64().unwrap() + v["different"].as_u64().unwrap(), served as u64, "{v}");
+}
+
+#[test]
+fn savings_never_counts_a_decision_the_llm_did_not_make() {
+    // The model changes its mind: same wording, but later calls add an argument the question never
+    // mentions. The route learned from the first calls must show up as different, not as saved.
+    let rows = (0..60).map(|i| {
+        let geo = format!("T-{}", 100 + i);
+        logged(&format!("calls for {geo}"), "get_calls", if i < 10 { json!({"geo": geo}) } else { json!({"geo": geo, "period": "2026-01"}) })
+    });
+    let v = savings_json(&[("log.jsonl", jsonl(rows))], &[]);
+    assert_eq!((v["same"].as_u64(), v["different"].as_u64()), (Some(8), Some(50)), "{v}");
+    assert_eq!(v["differences"][0]["reason"], "different period");
+    assert_eq!(v["tools"][0]["verdict"], "differs");
+
+    // "Last month" means another month later on: never frozen, so never wrong.
+    let rows = (0..60).map(|i| logged(&format!("calls for T-{} last month", 100 + i), "get_calls", json!({"geo": format!("T-{}", 100 + i), "period": if i < 30 { "2026-01" } else { "2026-02" }})));
+    let v = savings_json(&[("log.jsonl", jsonl(rows))], &[]);
+    assert_eq!(v["by_lane"]["learned route"], Value::Null, "{v}");
+
+    // The LLM answered in words after the pattern was learned: also a difference.
+    let rows = (0..20).map(|i| {
+        let mut r = logged(&format!("calls for T-{}", 100 + i), "get_calls", json!({"geo": format!("T-{}", 100 + i)}));
+        if i >= 10 {
+            r["response"]["choices"][0]["message"] = json!({"role": "assistant", "content": "Which month?"});
+        }
+        r
+    });
+    let v = savings_json(&[("log.jsonl", jsonl(rows))], &[]);
+    assert_eq!((v["same"].as_u64(), v["different"].as_u64()), (Some(8), Some(10)), "{v}");
+
+    // Calls whose tool failed teach nothing.
+    let rows = (0..20).flat_map(|i| {
+        let r = logged(&format!("calls for T-{}", 100 + i), "get_calls", json!({"geo": format!("T-{}", 100 + i)}));
+        let mut next = r.clone();
+        let msg = r["response"]["choices"][0]["message"].clone();
+        next["request"]["messages"].as_array_mut().unwrap().extend([msg.clone(), json!({"role": "tool", "tool_call_id": msg["tool_calls"][0]["id"], "content": "{\"error\": \"no access\"}"})]);
+        next["response"]["choices"][0]["message"] = json!({"role": "assistant", "content": format!("Sorry {i}")});
+        [r, next]
+    });
+    let v = savings_json(&[("log.jsonl", jsonl(rows))], &[]);
+    assert_eq!((v["same"].as_u64(), v["different"].as_u64(), v["write_ups"].as_u64()), (Some(0), Some(0), Some(20)), "{v}");
+}
+
+#[test]
+fn savings_suggests_only_proven_tools_that_change_nothing() {
+    let rows = |n: usize| (0..n).map(|i| {
+        let (verb, tool) = if i % 2 == 0 { ("calls for", "get_calls") } else { ("cancel the visit to", "cancel_visit") };
+        logged(&format!("{verb} T-{}", 100 + i), tool, json!({"geo": format!("T-{}", 100 + i)}))
+    });
+    let verdicts = |v: &Value| v["tools"].as_array().unwrap().iter().map(|t| (t["tool"].as_str().unwrap().to_string(), t["verdict"].as_str().unwrap().to_string())).collect::<HashMap<_, _>>();
+    let few = verdicts(&savings_json(&[("log.jsonl", jsonl(rows(40)))], &[]));
+    assert_eq!(few["get_calls"], "promising", "18 for 18 is not proof");
+    let (out, dir) = savings(&[("log.jsonl", jsonl(rows(400)))], &["--price", "2,10", "--html", "r.html"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains(r#"allow_tools: ["get_calls"]"#), "{text}");
+    assert!(text.contains("Changes data: you decide") && text.contains("$0.12 saved of $0.12"), "{text}");
+    // The suggested config is valid as printed.
+    let snippet: String = text.lines().skip_while(|l| !l.starts_with("    routing:")).take_while(|l| l.starts_with("    ")).map(|l| format!("{}\n", &l[4..])).collect();
+    Config::from_yaml(&format!("providers: {{ p: {{ kind: openai, base_url: http://127.0.0.1:9/v1 }} }}\nmodels: [{{ name: m, provider: p, model: x, tier: fast, context_window: 8000 }}]\n{snippet}")).unwrap();
+    let html = std::fs::read_to_string(dir.join("r.html")).unwrap();
+    assert!(!html.contains("http"), "the report loads nothing from anywhere");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "only the log and the report");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn savings_reads_every_log_shape_and_survives_garbage() {
+    let ask = |i: usize| (format!("calls for T-{}", 100 + i), json!({"geo": format!("T-{}", 100 + i)}).to_string());
+    let shapes: Vec<(&str, String)> = vec![
+        ("plain.jsonl", jsonl((0..10).map(|i| { let (q, a) = ask(i); json!({"question": q, "tool": "get_calls", "arguments": a}) }))),
+        ("calls.csv", "\u{feff}Question,tool,arguments\r\n".to_string() + &(0..10).map(|i| { let (q, a) = ask(i); format!("\"{q}\",get_calls,\"{}\"\r\n", a.replace('"', "\"\"")) }).collect::<String>()),
+        // LiteLLM's logging payload, with nested JSON stored as strings.
+        ("litellm.jsonl", jsonl((0..10).map(|i| { let (q, a) = ask(i); json!({"status": "success", "startTime": 1000.0 + i as f64, "endTime": 1001.5 + i as f64, "response_cost": 0.01, "prompt_tokens": 50, "completion_tokens": 5,
+            "messages": json!([{"role": "user", "content": q}]).to_string(), "model_parameters": {"tools": [{"type": "function", "function": {"name": "get_calls", "parameters": null}}]},
+            "response": json!({"choices": [{"message": {"content": null, "tool_calls": [{"id": format!("l{i}"), "function": {"name": "get_calls", "arguments": a}}]}}]}).to_string()}) }))),
+        ("responses.json", json!((0..10).map(|i| { let (q, a) = ask(i); json!({"request": {"model": "gpt", "input": q, "instructions": "help", "temperature": null, "tools": [{"type": "function", "name": "get_calls", "parameters": {"type": "object"}}]},
+            "response": {"output": [{"type": "reasoning"}, {"type": "function_call", "call_id": format!("r{i}"), "name": "get_calls", "arguments": a}], "usage": {"input_tokens": 50, "output_tokens": 5}}}) }).collect::<Vec<_>>()).to_string()),
+    ];
+    for (name, body) in &shapes {
+        let v = savings_json(&[(name, body.clone())], &[]);
+        assert_eq!((v["calls"].as_u64(), v["same"].as_u64(), v["different"].as_u64(), v["unreadable"].as_u64()), (Some(10), Some(8), Some(0), Some(0)), "{name}: {v}");
+    }
+    let v = savings_json(&[("litellm.jsonl", shapes[2].1.clone())], &[]);
+    assert!((v["cost_usd"]["saved"].as_f64().unwrap() - 0.08).abs() < 1e-9 && v["model_ms"]["saved"] == 12000.0, "{v}");
+
+    // Garbage between good lines is counted, not fatal.
+    let bad = format!("not json\n{{\"a\":1}}\n[1,2]\nnull\n{{\"request\":{{\"messages\":\"\"}}}}\n{{\"messages\":[{{\"role\":\"user\",\"content\":[]}}],\"response\":7}}\n{}", shapes[0].1);
+    let v = savings_json(&[("log.jsonl", bad)], &[]);
+    assert_eq!((v["calls"].as_u64(), v["same"].as_u64()), (Some(10), Some(8)), "{v}");
+    assert!(v["unreadable"].as_u64().unwrap() >= 5);
+
+    // Questions alone cannot be checked, and the report says so instead of inventing a number.
+    let (out, dir) = savings(&[("q.txt", (0..10).map(|i| ask(i).0 + "\n").collect())], &[]);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("nothing to compare against"));
+    let _ = std::fs::remove_dir_all(dir);
+    for (name, body) in [("empty.jsonl", ""), ("junk.jsonl", "nope\n"), ("bad.json", "[1,")] {
+        let (out, dir) = savings(&[(name, body.into())], &[]);
+        assert!(!out.status.success() && !String::from_utf8_lossy(&out.stderr).contains("panicked"), "{name}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn savings_report_is_safe_to_open_and_leaves_no_values_behind() {
+    let rows = (0..60).map(|i| logged(&format!("<script>alert(1)</script> calls for T-{}", 100 + i), "get_calls", json!({"geo": format!("T-{}", 100 + i), "period": if i > 30 { "2031-07" } else { "2031-08" }})));
+    let yaml = "providers: { p: { kind: openai, base_url: 'http://127.0.0.1:9/v1' } }\nmodels: [{ name: m, provider: p, model: x, tier: fast, context_window: 8000 }]\nstore: { path: ./live.db }\nrouting: { learned_routes: { enabled: true, persist_path: ./routes.json } }\n";
+    let files = [("log.jsonl", jsonl(rows)), ("pankhllm.yaml", yaml.to_string())];
+    let (out, dir) = savings(&files, &["--html", "r.html"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let html = std::fs::read_to_string(dir.join("r.html")).unwrap();
+    assert!(!html.contains("<script>alert") && html.contains("&lt;script&gt;alert"));
+    for secret in ["T-1", "2031-0"] {
+        assert!(!html.contains(secret) && !String::from_utf8_lossy(&out.stdout).contains(secret), "{secret} leaked");
+    }
+    assert!(!dir.join("live.db").exists() && !dir.join("routes.json").exists(), "a replay must not touch live state");
+    let _ = std::fs::remove_dir_all(dir);
+    let (out, dir) = savings(&files, &["--html", "r.html", "--hide-patterns"]);
+    let html = std::fs::read_to_string(dir.join("r.html")).unwrap();
+    assert!(!html.contains("alert(1)") && !String::from_utf8_lossy(&out.stdout).contains("alert(1)"));
+    let _ = std::fs::remove_dir_all(dir);
+}
