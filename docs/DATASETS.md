@@ -63,9 +63,9 @@ table and the steps that got there. Summary on held-out questions:
 
 | Test set (held out) | Questions | Decided without a model | Precision of those | Decision p50 |
 |---|---|---|---|---|
-| Templates | 2,000 | 63.3% | 100% | 0.21 ms |
-| Teacher-written A | 82 | 67.1% | 100% | 0.36 ms |
-| Teacher-written B, held-out half | 184 | 61.4% | 96.5% | 0.23 ms |
+| Templates | 2,000 | 61.0% | 100% | 0.24 ms |
+| Teacher-written A | 82 | 67.1% | 100% | 0.41 ms |
+| Teacher-written B, held-out half | 184 | 60.3% | 96.4% | 0.38 ms |
 
 Trained on 20,000 template questions plus 183 teacher-labelled ones.
 Undecided questions go to the generative planner, exactly as before training.

@@ -108,3 +108,16 @@ The one wrong decision: "trend of total scripts in T-892 for the last 13 weeks" 
   questions. Held out: templates 56.1% decided at 100%, teacher-written 59.5% at 97.7%.
 - Measured resources: training 1.1 s and 45 MB on one CPU core; server 17 MB idle, 31 MB
   under load, 1,753 requests/s at p50 2.0 ms end to end. No GPU needed for the decision models.
+
+## 22 Dec: a savings report, a live demo, and the bug the demo found
+
+- `pankhllm savings` replays a log through the router and counts the calls the LLM was not needed for.
+  Building it exposed two learned-route bugs: numbers filled as text, and "last month" frozen into a
+  constant. Both are fixed.
+- The website now runs the real decision code in the browser: `src/native.rs`, `slots.rs` and
+  `learn.rs` compiled to WebAssembly from `demo/`. It matches the router on all 2,000 benchmark questions.
+- Reading its output showed what the benchmark could not. It scored the operation, not the
+  parameters, and 47 of 1,266 decisions had **dropped "last quarter"** or a similar window. The
+  router now refuses when the question names something the operation has no parameter for.
+  Coverage on templates went from 63.3% to 61.0%; wrong operations stayed at 0.
+- Lesson: "right operation" is not "right answer". Score the whole decision.

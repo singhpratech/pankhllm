@@ -906,6 +906,13 @@ pub struct PlanOperation {
     pub examples: Vec<String>,
 }
 
+impl PlanOperation {
+    /// Everything the operation says about itself, for `slots::unused_phrase`.
+    pub fn about(&self) -> String {
+        std::iter::once(&self.name).chain([&self.description]).chain(self.params.values().map(|p| &p.description)).cloned().collect::<Vec<_>>().join(" ")
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutorConfig {
     /// POST target. Receives {op, params, question, user, tenant, trace_id}; returns

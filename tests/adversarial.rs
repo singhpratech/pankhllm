@@ -1999,6 +1999,28 @@ fn with_engine(mut cfg: Config, eng: SocketAddr, mode: pankhllm::config::Decisio
 }
 
 #[tokio::test]
+async fn a_decision_never_drops_a_period_the_operation_cannot_take() {
+    let (up_addr, up) = start_upstream().await;
+    let (ex_addr, _ex) = start_executor().await;
+    let (eng_addr, _eng) = start_engine().await;
+    let mut cfg = with_engine(planner_cfg(up_addr, ex_addr, None), eng_addr, pankhllm::config::DecisionMode::Act, false);
+    // Another operation in the catalog is what teaches pankhllm that "last quarter" means something.
+    cfg.planner.as_mut().unwrap().operations.push(serde_yaml::from_str("{ name: window_total, description: A total over a window., params: { window: { type: enum, values: [last_quarter, year_to_date] }, code: { type: string, pattern: 'Q-[0-9]' } } }").unwrap());
+    let app = pankhllm::server::app(Arc::new(Router::new(cfg).unwrap()));
+    let q = |text: &str| json!({"messages": [{"role": "user", "content": text}]});
+
+    let (_, v) = call(&app, q("What were calls for T-112 in 2026-08?"), &[]).await;
+    assert_eq!(v["pankhllm"]["model"], "decision:metric_by_period", "{v}");
+    assert_eq!(up.calls.load(Ordering::SeqCst), 0);
+    for text in ["What were calls for T-112 in 2026-08 against last quarter?", "Year to date, what were calls for T-112 in 2026-08?"] {
+        let before = up.calls.load(Ordering::SeqCst);
+        let (_, v) = call(&app, q(text), &[]).await;
+        assert_ne!(v["pankhllm"]["model"], "decision:metric_by_period", "answered a different question than {text:?}: {v}");
+        assert!(up.calls.load(Ordering::SeqCst) > before, "the LLM planner decides instead");
+    }
+}
+
+#[tokio::test]
 async fn decision_engine_plans_first_asks_with_no_generative_model() {
     let (up_addr, up) = start_upstream().await;
     let (ex_addr, ex) = start_executor().await;
