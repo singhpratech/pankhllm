@@ -10,7 +10,7 @@ homepage = "https://singhpratech.github.io/pankhllm/"
 repository = "https://github.com/singhpratech/pankhllm"
 keywords = ["llm", "gateway", "router", "openai", "agents"]
 categories = ["web-programming::http-server", "command-line-utilities"]
-exclude = ["evals/*.jsonl", "sdks/", "examples/", "packaging/", "private/", "state/", "docs/"]
+exclude = ["evals/*.jsonl", "sdks/", "examples/", "packaging/", "private/", "state/", "docs/", "site/", "demo/"]
 
 [dependencies]
 tokio = { version = "1", features = ["full"] }
