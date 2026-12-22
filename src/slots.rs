@@ -227,6 +227,17 @@ pub fn uses_every_typed_value_with(question: &str, params: &Map<String, Value>, 
     })
 }
 
+/// The first recognised phrase the operation has no place for: "last quarter" when it takes no
+/// window. Answering anyway would silently answer a different question. A phrase is accounted for
+/// when it is one of the values in `params`, or when `about` (the operation's own name and
+/// descriptions) uses it: "list prescribers in T-1" for an operation that lists prescribers.
+pub fn unused_phrase(question: &str, params: &Map<String, Value>, evidence: &[(usize, usize, Vec<String>)], about: &str) -> Option<String> {
+    let lower = question.to_lowercase();
+    let about = about.to_lowercase().replace('_', " ");
+    let values: Vec<String> = params.values().filter_map(|v| v.as_str().map(str::to_lowercase)).collect();
+    evidence.iter().filter(|(_, _, vs)| !vs.iter().any(|v| values.contains(v))).map(|(s, e, _)| &lower[*s..*e]).find(|p| word_match(&about, p.trim_end_matches('s')).is_none()).map(str::to_string)
+}
+
 /// Slots from a tool's JSON schema. Returns Err when the tool takes nested or
 /// array arguments, which cannot be filled from words.
 pub fn slots_from_schema(schema: &Value) -> Result<Vec<Slot>, FillError> {
@@ -325,6 +336,23 @@ mod tests {
         assert!(!uses_every_typed_value("top 5 by calls for T-112 in 2026-08", &p, &[]), "5 unused");
         p.insert("n".into(), json!(5));
         assert!(uses_every_typed_value("top 5 by calls for T-112 in 2026-08", &p, &[]));
+    }
+
+    #[test]
+    fn a_phrase_the_operation_cannot_use_is_reported() {
+        let mut window = s("window", "enum");
+        window.values = vec!["last_quarter".into()];
+        let mut level = s("level", "enum");
+        level.values = vec!["prescribers".into()];
+        let all = [window, level];
+        let mut p = Map::new();
+        p.insert("benchmark".into(), json!("peers"));
+        let left = |q: &str, p: &Map<String, Value>, about: &str| unused_phrase(q, p, &enum_evidence(q, &all), about);
+        assert_eq!(left("my calls vs peers last quarter", &p, "compare with peers").as_deref(), Some("last quarter"));
+        assert_eq!(left("my calls vs peers", &p, "compare with peers"), None);
+        assert_eq!(left("list prescribers vs peers", &p, "prescriber_list: List prescribers by segment."), None, "the operation is about prescribers");
+        p.insert("window".into(), json!("last_quarter"));
+        assert_eq!(left("my calls vs peers last quarter", &p, "compare with peers"), None);
     }
 
     #[test]

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pankhllm savings report</title>
+<style>
+:root{color-scheme:light;--page:#f7f7f9;--surface:#fff;--text:#191919;--muted:#666;--line:#e4e4e8;--series:#1c2fc2;--good:#006c10;--warn:#8a5a00;--bad:#b32626}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#111114;--surface:#191919;--text:#efefef;--muted:#a3a3a3;--line:#303034;--series:#7deaf5;--good:#3ccf55;--warn:#fbb315;--bad:#f08080}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:40px 20px 64px}
+.brand{font-weight:700;letter-spacing:-.01em}.brand span{font-weight:400;color:var(--muted)}
+h1{font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.015em;margin:36px 0 10px}
+.hero{display:block;font-size:clamp(64px,13vw,104px);line-height:1;letter-spacing:-.045em;margin-bottom:8px}
+h2{font-size:19px;margin:0 0 4px;letter-spacing:-.01em}
+section{margin-top:44px}section>p{margin:0 0 14px;color:var(--muted)}
+.lede{font-size:18px;color:var(--muted);max-width:62ch;margin:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;margin-top:28px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.k,.of{font-size:13px;color:var(--muted)}.v{font-size:27px;font-weight:600;letter-spacing:-.02em;margin:2px 0}
+.chart{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+svg{display:block;width:100%;height:auto}svg text{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+svg text.end{fill:var(--text);font-size:14px;font-weight:600}
+.grid{stroke:var(--line)}.line{fill:none;stroke:var(--series);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.area{fill:var(--series);opacity:.1}.dot,.hit circle{fill:var(--series);stroke:var(--surface);stroke-width:2}
+.hit{outline:none}.hit rect{fill:transparent}.hit line{stroke:var(--muted)}.hit line,.hit circle{opacity:0}
+.hit:hover line,.hit:hover circle,.hit:focus line,.hit:focus circle{opacity:1}
+.tip{position:absolute;pointer-events:none;background:var(--text);color:var(--surface);font-size:13px;padding:5px 9px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-135%)}
+details{margin-top:10px;color:var(--muted);font-size:14px}summary{cursor:pointer}
+.scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:14px}th{font-weight:500;color:var(--muted);text-align:left;white-space:nowrap}
+th,td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}tbody tr:last-child td{border-bottom:0}
+.scroll td{white-space:nowrap}.scroll .q{white-space:normal}
+.n{text-align:right;font-variant-numeric:tabular-nums}.q{min-width:220px;overflow-wrap:anywhere}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+pre{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.mark{display:inline-block;width:1.1em;text-align:center;font-weight:700;color:var(--muted)}.ready{color:var(--good)}.promising,.acts{color:var(--warn)}.differs{color:var(--bad)}
+ul{margin:8px 0 0;padding-left:20px;color:var(--muted)}li{margin:6px 0}
+@media(max-width:600px){svg text,svg text.end{font-size:20px}.chart{padding:10px}}
+.brand svg{display:inline-block;width:28px;height:28px;vertical-align:-8px;margin-right:4px}
+</style>
+</head>
+<body><main>
+<div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1c2fc2"/><path fill="#7deaf5" transform="translate(12.0 43.0) rotate(62.0)" d="M0 -2.5C6.6 -4.6 15.2 -4.1 19.0 2.3C14.2 3.4 5.7 3.7 0 2.1Z"/><path fill="#7deaf5" transform="translate(13.8 36.8) rotate(45.5)" d="M0 -2.8C8.4 -5.0 19.2 -4.5 24.0 2.5C18.0 3.8 7.2 4.0 0 2.2Z"/><path fill="#7deaf5" transform="translate(15.5 30.5) rotate(29.0)" d="M0 -3.0C10.1 -5.4 23.2 -4.9 29.0 2.7C21.8 4.0 8.7 4.3 0 2.4Z"/><path fill="#7deaf5" transform="translate(17.2 24.2) rotate(12.5)" d="M0 -3.2C11.9 -5.8 27.2 -5.2 34.0 2.9C25.5 4.3 10.2 4.6 0 2.6Z"/><path fill="#ffffff" transform="translate(19.0 18.0) rotate(-4.0)" d="M0 -3.4C13.6 -6.2 31.2 -5.6 39.0 3.1C29.2 4.6 11.7 5.0 0 2.8Z"/></svg> pankhllm <span>savings report</span></div>
+{{body}}
+</main>
+<script>
+for(const g of document.querySelectorAll('.hit')){
+  const box=g.closest('.chart'),tip=box.querySelector('.tip');
+  const show=()=>{const c=g.querySelector('circle').getBoundingClientRect(),b=box.getBoundingClientRect();tip.textContent=g.dataset.tip;tip.hidden=false;
+    const half=tip.offsetWidth/2;tip.style.left=Math.min(Math.max(c.x+c.width/2-b.x,half+4),b.width-half-4)+'px';tip.style.top=(c.y-b.y)+'px'};
+  const hide=()=>{tip.hidden=true};
+  g.addEventListener('pointerenter',show);g.addEventListener('focus',show);g.addEventListener('pointerleave',hide);g.addEventListener('blur',hide);
+}
+</script>
+</body>
+</html>

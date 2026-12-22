@@ -9,6 +9,7 @@ pub mod config;
 pub mod prompts;
 pub mod providers;
 pub mod router;
+pub mod savings;
 pub mod server;
 pub mod signals;
 pub mod slots;

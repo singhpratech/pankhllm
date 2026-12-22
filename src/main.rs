@@ -131,6 +131,28 @@ enum Cmd {
         #[arg(long, default_value_t = 8)]
         concurrency: usize,
     },
+    /// How many LLM calls in your logs pankhllm would have answered itself, checked against what
+    /// the LLM really did. Offline: calls no model, sends nothing, needs no config.
+    /// Reads JSONL request/response pairs, LiteLLM logs, CSV, or one question per line (.txt).
+    Savings {
+        #[arg(required = true)]
+        logs: Vec<String>,
+        /// Also write a self-contained HTML report here.
+        #[arg(long)]
+        html: Option<String>,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
+        /// Names that vary between questions (products, regions, customers), one per line.
+        #[arg(long)]
+        vocab: Option<String>,
+        /// Dollars per million input,output tokens (e.g. 2.5,10) for logs without a cost.
+        #[arg(long, value_parser = parse_price)]
+        price: Option<(f64, f64)>,
+        /// Leave question patterns out, to share the report outside your team.
+        #[arg(long)]
+        hide_patterns: bool,
+    },
     /// Routing-accuracy evaluation over a labelled JSONL file. Offline: no model calls.
     /// Each line: {"question", "expected_intent", "expected_tier", "scores": [..], "tags": [..], "tools": [..]}
     Eval {
@@ -144,15 +166,38 @@ enum Cmd {
     },
 }
 
+fn parse_price(s: &str) -> Result<(f64, f64), String> {
+    let (i, o) = s.split_once(',').ok_or("expected input,output, e.g. 2.5,10")?;
+    let n = |x: &str| x.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or(format!("'{x}' is not a price"));
+    Ok((n(i)?, n(o)?))
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    // The savings report is the first thing people run: it must work before any config exists,
+    // and its output is the report alone, so logging starts after it.
+    if let Cmd::Savings { logs, html, json, vocab, price, hide_patterns } = cli.cmd {
+        let base = if cli.config == "pankhllm.yaml" && !std::path::Path::new(&cli.config).exists() { None } else { Some(Config::from_path(&cli.config)?) };
+        let vocab = match vocab {
+            Some(p) => std::fs::read_to_string(&p).map_err(|e| anyhow::anyhow!("reading {p}: {e}"))?.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect(),
+            None => vec![],
+        };
+        let r = pankhllm::savings::analyse(base, &logs, &pankhllm::savings::Options { vocab, price, hide_patterns }).await?;
+        println!("{}", if json { serde_json::to_string_pretty(&r)? } else { r.text() });
+        if let Some(p) = html {
+            std::fs::write(&p, r.html())?;
+            eprintln!("  Report written to {p}");
+        }
+        return Ok(());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
-    let cli = Cli::parse();
     let cfg = Config::from_path(&cli.config)?;
 
     match cli.cmd {
+        Cmd::Savings { .. } => unreachable!("handled above"),
         Cmd::Serve { host, port } => {
             let router = Arc::new(Router::new(cfg)?);
             if router.cfg.routing.learned_routes.persist_path.is_some() {

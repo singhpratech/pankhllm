@@ -847,6 +847,19 @@ async fn responses(State(router): State<AppState>, headers: HeaderMap, Json(body
     }
 }
 
+/// A request body as found in a log (chat completions or Responses), parsed exactly as the
+/// live endpoints parse it. The model name is dropped: a replay asks what "auto" would do.
+pub(crate) fn parse_logged_request(body: Value) -> Option<RouteRequest> {
+    let chat = if body.get("messages").is_some() {
+        serde_json::from_value::<ChatRequest>(body).ok()?
+    } else {
+        responses_to_chat(serde_json::from_value::<ResponsesRequest>(body).ok()?).ok()?
+    };
+    let mut req = to_route_request(chat, &HeaderMap::new()).ok()?;
+    req.model = None;
+    Some(req)
+}
+
 /// Responses streaming: named events with a running sequence number.
 fn responses_sse(id: String, model: String, meta: Value, events: crate::providers::EventStream) -> impl Stream<Item = Result<Event, Infallible>> + Send {
     struct St {

@@ -290,11 +290,18 @@ impl RouteMemory {
         if used.is_empty() {
             return None;
         }
-        // Every scalar argument that is not a slot must be constant; that is fine, it is
-        // part of the template. Build the args template by replacing slot values by path.
+        // Every scalar argument that is not a slot is a constant of the template. A date is the
+        // exception: "last month" -> 2026-11 is right today and silently wrong next month, so a
+        // date whose year the question never states is not learnable.
+        let stated = |v: &str| question.contains(&v[..4]);
+        if arg_values.iter().any(|(path, v)| !slot_of_path.contains_key(path) && is_date(v) && !stated(v)) {
+            return None;
+        }
+        // Build the args template by replacing slot values by path. Numbers keep their type.
         let mut templ = args.clone();
         for (path, idx) in &slot_of_path {
-            set_path(&mut templ, path, serde_json::Value::String(format!("{{{{s{idx}}}}}")));
+            let numeric = args.pointer(path).is_some_and(|v| v.is_number());
+            set_path(&mut templ, path, serde_json::Value::String(if numeric { format!("{{{{s{idx}|number}}}}") } else { format!("{{{{s{idx}}}}}") }));
         }
         let shape = abstract_question(question, &used);
         let slot_types: Vec<SlotType> = used.iter().map(|s| s.kind).collect();
@@ -382,6 +389,12 @@ impl RouteMemory {
             let mut arguments = r.args_template.clone();
             for (i, sp) in spans.iter().enumerate() {
                 let val = serde_json::to_string(&sp.value).unwrap_or_default();
+                let number = format!("\"{{{{s{i}|number}}}}\"");
+                if arguments.contains(&number) {
+                    // "10%" or "007" is not a number this tool can take: leave it to the model.
+                    serde_json::from_str::<serde_json::Number>(&sp.value).ok()?;
+                    arguments = arguments.replace(&number, &sp.value);
+                }
                 arguments = arguments.replace(&format!("\"{{{{s{i}}}}}\""), &val).replace(&format!("{{{{s{i}}}}}"), val.trim_matches('"'));
             }
             r.hits += 1;
@@ -465,6 +478,12 @@ pub fn learnable_arguments(arguments: &str, deny_names: &[String], max_len: usiz
     Ok(())
 }
 
+/// Starts like an ISO date or month: 2026-11, 2026-11-05, 2026-11-05T00:00:00Z.
+fn is_date(v: &str) -> bool {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^\d{4}-(0[1-9]|1[0-2])(-\d{2}([T ].*)?)?$").unwrap()).is_match(v)
+}
+
 fn collect_scalars(v: &serde_json::Value, path: &str, out: &mut Vec<(String, String)>) {
     match v {
         serde_json::Value::Object(o) => {
@@ -492,6 +511,25 @@ fn set_path(v: &mut serde_json::Value, path: &str, new: serde_json::Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numeric_arguments_stay_numbers() {
+        let m = RouteMemory::new(3600, 100, 0.9, 1);
+        m.learn(1, "top 5 territories", "rank", r#"{"n":5}"#, None, false, None).unwrap();
+        let f = m.fill(1, "top 10 territories", None).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&f.arguments).unwrap(), serde_json::json!({"n": 10}));
+        assert!(m.fill(1, "top 10% territories", None).is_none(), "not a number the tool can take");
+    }
+
+    #[test]
+    fn a_date_the_question_never_stated_is_not_frozen_into_a_route() {
+        // The model resolved "last month" itself. Replayed next month, the constant would be wrong.
+        let m = RouteMemory::new(3600, 100, 0.9, 1);
+        assert!(m.learn(1, "calls for T-112 last month", "kpi", r#"{"geo":"T-112","period":"2026-11"}"#, None, false, None).is_none());
+        assert!(m.fill(1, "calls for T-207 last month", None).is_none());
+        assert!(m.learn(1, "calls for T-112 in 2026-11", "kpi", r#"{"geo":"T-112","period":"2026-11","limit":10}"#, None, false, None).is_some());
+        assert!(m.learn(1, "calls for T-112 in November 2026", "kpi", r#"{"geo":"T-112","period":"2026-11"}"#, None, false, None).is_some(), "the shape itself pins the month");
+    }
 
     #[test]
     fn spans_and_shapes() {

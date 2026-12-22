@@ -52,12 +52,18 @@ fictional products), release build, CPU only. Three held-out test sets, none see
 
 | Model trained on | Test set | Decided without a model | Precision | Decision p50 |
 |---|---|---|---|---|
-| 20,000 template questions | Templates | 52.5% | 100% (0 wrong of 1,049) | 0.2 ms |
-| 20,000 template questions | Teacher-written A | 59.8% | 100% | 0.2 ms |
-| 20,000 template questions | Teacher-written B | 54.8% | 96.0% (8 wrong of 201) | 0.2 ms |
-| **+ 183 teacher-labelled questions** | Templates | **63.3%** | **100%** (0 wrong of 1,266) | 0.21 ms |
-| **+ 183 teacher-labelled questions** | Teacher-written A | **67.1%** | **100%** | 0.36 ms |
-| **+ 183 teacher-labelled questions** | Teacher-written B, held-out half | **61.4%** | **96.5%** (4 wrong of 113) | 0.23 ms |
+| 20,000 template questions | Templates | 50.5% | 100% (0 wrong of 1,009) | 0.24 ms |
+| 20,000 template questions | Teacher-written A | 59.8% | 100% | 0.28 ms |
+| 20,000 template questions | Teacher-written B | 53.7% | 95.9% (8 wrong of 197) | 0.3 ms |
+| **+ 183 teacher-labelled questions** | Templates | **61.0%** | **100%** (0 wrong of 1,219) | 0.24 ms |
+| **+ 183 teacher-labelled questions** | Teacher-written A | **67.1%** | **100%** | 0.41 ms |
+| **+ 183 teacher-labelled questions** | Teacher-written B, held-out half | **60.3%** | **96.4%** (4 wrong of 111) | 0.38 ms |
+
+Precision here means the right *operation*. These rows were measured again on 22 Dec 2026, on the
+same models and questions, after a fix. Before it, 47 of the 1,266 template decisions had the right
+operation but silently dropped a time window it takes no parameter for: "how do my calls stack up
+against my peers last quarter?" was answered without the quarter. Those now go to the planner. The
+earlier figures were 63.3%, 67.1% and 61.4% decided.
 
 Every question not decided went to the generative planner, as it would at serve time.
 
