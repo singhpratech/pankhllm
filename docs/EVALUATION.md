@@ -34,8 +34,13 @@ Result on the generated 10,000-question set (2026-09-25):
 | Mean decision latency | 15.5 us |
 | Max decision latency | 133 us |
 
-The remaining misses are label ambiguity ("explain the relationship between X and Y" is labelled
-reasoning and routed as synthesis). The generator covers lookups, extraction, summaries, synthesis,
+All 80 misses were one template, "Explain the relationship between X and Y ... and what drives it",
+routed as synthesis although it asks for a cause. Since 2026-12-21 the classifier checks for a cause
+("why", "what drives", "root cause", ...) before synthesis, and the same set scores 100% tier and
+intent accuracy; so does a second set generated with seed 99 (99.37% before). Both sets come from the
+templates that exposed the miss, so this shows the miss is fixed, not that real traffic scores 100%.
+
+The generator covers lookups, extraction, summaries, synthesis,
 reasoning, multi-hop, code, alerts and chit-chat across regions, territories, products, metrics,
 periods and segments.
 

@@ -2399,6 +2399,23 @@ async fn route_endpoint_explains_without_calling_upstream() {
 }
 
 #[tokio::test]
+async fn a_comparison_that_asks_for_the_cause_goes_to_the_reasoning_tier() {
+    let (addr, up) = start_upstream().await;
+    let cfg = config(addr, &[("f", "ok", "fast", 0.0), ("b", "ok", "balanced", 1.0), ("r", "ok", "reasoning", 5.0)], "");
+    let app = pankhllm::server::app(Arc::new(Router::new(cfg).unwrap()));
+    for (q, tier) in [
+        ("Explain the relationship between reach and frequency for Brand A and what drives it.", "reasoning"),
+        ("Explain the relationship between reach and frequency for Brand A.", "balanced"),
+        ("Compare the hard drives in the two laptops", "balanced"),
+    ] {
+        let (status, v) = post_json(&app, "/v1/route", ask(q), &[]).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert_eq!(v["target_tier"], tier, "{q}: {v}");
+    }
+    assert_eq!(up.calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn stats_track_latency_and_errors() {
     let (addr, _up) = start_upstream().await;
     let cfg = config(addr, &[("bad", "error500", "fast", 0.0), ("good", "ok", "fast", 1.0)], "");
